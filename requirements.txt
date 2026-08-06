@@ -1,0 +1,9 @@
+streamlit==1.58.0
+pandas==3.0.3
+numpy==2.4.6
+plotly==6.3.0
+scikit-learn==1.9.0
+joblib==1.5.3
+ollama==0.6.2
+openpyxl==3.1.5
+streamlit-option-menu==0.3.13
