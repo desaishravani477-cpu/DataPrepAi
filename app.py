@@ -1349,6 +1349,12 @@ if uploaded_file is not None:
     elif selected == "AI Insights":
         section_header("AI Insights & Explanations", "stars")
         st.caption("Runs locally through Ollama — no external API key required.")
+        
+        st.info(
+        "⚠️ AI Insights are available only in the Local version.\n\n"
+        "This project uses Ollama (Llama 3.1), which runs only on a local computer.\n"
+        "Streamlit Cloud does not support running Ollama."
+)
 
         if st.button("Generate dataset summary"):
             with st.spinner("Asking local LLM to summarize dataset..."):
