@@ -1,15 +1,12 @@
 """
-DataPrep AI - Streamlit App
+DataPrep AI - Streamlit App (Light Theme Locked)
 Upload any CSV -> automatic cleaning, visualization, model training, and
 LLM-generated insights (via a local Ollama model, no API key required).
 
 Run with: streamlit run app.py
 
 Requires:
-    pip install streamlit pandas numpy plotly scikit-learn joblib ollama
-
-Optional (for the AI Insights tab):
-    Install Ollama from https://ollama.com, then run: ollama pull llama3.1
+    pip install streamlit pandas numpy plotly scikit-learn joblib ollama streamlit-option-menu
 """
 
 import re
@@ -37,8 +34,8 @@ import joblib
 from streamlit_option_menu import option_menu
 
 st.set_page_config(
-    page_title="DataPrep AI",
-    page_icon="🗂️",
+    page_title="DataPrep AI | Modern ML & Data Platform",
+    page_icon="🤖",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -229,18 +226,40 @@ def generate_visualizations(df, column_types, max_bars=15):
     categorical_cols = [c for c, t in column_types.items() if t == "categorical" and c in df.columns]
     datetime_cols = [c for c, t in column_types.items() if t == "datetime" and c in df.columns]
 
+    bg_color = "rgba(0,0,0,0)"
+    font_color = "#1E293B"
+    grid_color = "#E2E8F0"
+    bar_color = "#2563EB"
+    line_color = "#4F46E5"
+
     for col in numeric_cols:
         fig = px.histogram(df, x=col, title=f"Distribution: {col}", nbins=30)
+        fig.update_traces(marker_color=bar_color, marker_line_color="#1D4ED8", marker_line_width=1)
+        fig.update_layout(
+            paper_bgcolor=bg_color, plot_bgcolor=bg_color,
+            font=dict(family="Plus Jakarta Sans, sans-serif", color=font_color),
+            xaxis=dict(gridcolor=grid_color, zerolinecolor=grid_color),
+            yaxis=dict(gridcolor=grid_color, zerolinecolor=grid_color),
+            margin=dict(l=20, r=20, t=40, b=20)
+        )
         figures.append((f"Histogram: {col}", fig))
 
     for col in numeric_cols:
         fig = px.box(df, y=col, title=f"Box Plot: {col}")
+        fig.update_traces(marker_color=line_color, fillcolor="rgba(37, 99, 235, 0.1)")
+        fig.update_layout(
+            paper_bgcolor=bg_color, plot_bgcolor=bg_color,
+            font=dict(family="Plus Jakarta Sans, sans-serif", color=font_color),
+            xaxis=dict(gridcolor=grid_color, zerolinecolor=grid_color),
+            yaxis=dict(gridcolor=grid_color, zerolinecolor=grid_color),
+            margin=dict(l=20, r=20, t=40, b=20)
+        )
         figures.append((f"Box Plot: {col}", fig))
 
     for col in categorical_cols:
         n_unique = df[col].nunique()
         if n_unique / len(df) > 0.5:
-            continue  # skip near-identifier columns
+            continue
         counts = df[col].value_counts()
         if len(counts) > max_bars:
             top = counts.head(max_bars)
@@ -248,11 +267,24 @@ def generate_visualizations(df, column_types, max_bars=15):
             counts = pd.concat([top, pd.Series({"Other": other})])
         fig = px.bar(x=counts.index.astype(str), y=counts.values,
                      title=f"Count Plot: {col}", labels={"x": col, "y": "count"})
+        fig.update_traces(marker_color=bar_color)
+        fig.update_layout(
+            paper_bgcolor=bg_color, plot_bgcolor=bg_color,
+            font=dict(family="Plus Jakarta Sans, sans-serif", color=font_color),
+            xaxis=dict(gridcolor=grid_color, zerolinecolor=grid_color),
+            yaxis=dict(gridcolor=grid_color, zerolinecolor=grid_color),
+            margin=dict(l=20, r=20, t=40, b=20)
+        )
         figures.append((f"Count Plot: {col}", fig))
 
     if len(numeric_cols) >= 2:
         corr = df[numeric_cols].corr(numeric_only=True)
-        fig = px.imshow(corr, text_auto=".2f", title="Correlation Heatmap", color_continuous_scale="RdBu_r")
+        fig = px.imshow(corr, text_auto=".2f", title="Correlation Heatmap", color_continuous_scale="Blues")
+        fig.update_layout(
+            paper_bgcolor=bg_color, plot_bgcolor=bg_color,
+            font=dict(family="Plus Jakarta Sans, sans-serif", color=font_color),
+            margin=dict(l=20, r=20, t=40, b=20)
+        )
         figures.append(("Correlation Heatmap", fig))
 
     for col in datetime_cols:
@@ -262,6 +294,14 @@ def generate_visualizations(df, column_types, max_bars=15):
         temp["_period"] = temp[col].dt.to_period("M").astype(str)
         counts = temp.groupby("_period").size().reset_index(name="count")
         fig = px.line(counts, x="_period", y="count", title=f"Records Over Time: {col}")
+        fig.update_traces(line_color=line_color, line_width=3)
+        fig.update_layout(
+            paper_bgcolor=bg_color, plot_bgcolor=bg_color,
+            font=dict(family="Plus Jakarta Sans, sans-serif", color=font_color),
+            xaxis=dict(gridcolor=grid_color, zerolinecolor=grid_color),
+            yaxis=dict(gridcolor=grid_color, zerolinecolor=grid_color),
+            margin=dict(l=20, r=20, t=40, b=20)
+        )
         figures.append((f"Time Series: {col}", fig))
 
     return figures
@@ -421,28 +461,18 @@ def build_dataset_context(df, column_types):
         context["numeric_summary"] = numeric_df.describe().to_dict()
     return json.dumps(context, default=str)
 
-# ======================================================================
-# SECTION 5: Large-file-safe CSV loading (supports up to ~8 GB uploads)
-# ======================================================================
-#
-# Streamlit's own upload limit is set separately in .streamlit/config.toml:
-#   [server]
-#   maxUploadSize = 8000   # MB
-#
-# Raising that number alone is not enough — pandas normally needs several
-# times a CSV's on-disk size in RAM to parse it. The two things below keep
-# memory in check: (1) read in chunks with a progress bar instead of one
-# big pd.read_csv() call, and (2) downcast numeric columns immediately so
-# the in-memory frame is smaller than the raw text was.
 
-LARGE_FILE_CHUNK_THRESHOLD_MB = 200   # above this, switch to chunked reading
+# ======================================================================
+# SECTION 5: Large-file-safe CSV loading
+# ======================================================================
+
+LARGE_FILE_CHUNK_THRESHOLD_MB = 200
 CHUNK_ROWS = 250_000
-VIZ_SAMPLE_ROWS = 200_000             # cap rows used for charts/correlation on huge datasets
+VIZ_SAMPLE_ROWS = 200_000
 
 
 def optimize_dtypes(df):
-    """Downcast numeric columns to the smallest safe dtype to cut memory use.
-    Left as a separate, cheap pass so it's safe to call after every load or edit."""
+    """Downcast numeric columns to the smallest safe dtype to cut memory use."""
     df = df.copy()
     int_cols = df.select_dtypes(include=["int64", "int32"]).columns
     for col in int_cols:
@@ -454,8 +484,7 @@ def optimize_dtypes(df):
 
 
 def load_csv_safely(uploaded_file):
-    """Reads an uploaded CSV, switching to chunked reading + a progress bar
-    for large files so a multi-GB upload doesn't stall the app or blow up RAM."""
+    """Reads an uploaded CSV with optimized chunking for large datasets."""
     size_mb = uploaded_file.size / (1024 * 1024)
 
     if size_mb <= LARGE_FILE_CHUNK_THRESHOLD_MB:
@@ -468,8 +497,6 @@ def load_csv_safely(uploaded_file):
 
     chunks = []
     rows_read = 0
-    # We don't know the total row count up front, so the bar fills asymptotically
-    # rather than reaching an exact percentage — still gives useful feedback.
     for i, chunk in enumerate(reader):
         chunks.append(optimize_dtypes(chunk))
         rows_read += len(chunk)
@@ -482,22 +509,15 @@ def load_csv_safely(uploaded_file):
 
 
 def sample_for_viz(df):
-    """Use a fixed-size random sample for charting on very large datasets so
-    plotly doesn't choke trying to render millions of points."""
+    """Fixed-size random sample for charting on large datasets."""
     if len(df) <= VIZ_SAMPLE_ROWS:
         return df, False
     return df.sample(VIZ_SAMPLE_ROWS, random_state=42), True
 
 
 # ======================================================================
-# SECTION 6: User-driven column editing (structured actions + undo)
+# SECTION 6: User-driven column editing
 # ======================================================================
-#
-# Every edit — whether triggered by a button click or by a parsed natural-
-# language instruction — goes through this same small, whitelisted set of
-# functions. Nothing outside this list is ever executed, which matters
-# once free-text / LLM-interpreted instructions are involved: we never
-# eval() or exec() anything the model returns.
 
 def action_drop_column(df, column, **_):
     if column not in df.columns:
@@ -556,8 +576,7 @@ ACTION_DESCRIPTIONS = {
 
 
 def apply_action(action):
-    """Applies one whitelisted action to the working dataframe, keeping a
-    single-step undo snapshot (not a full stack, to bound memory on large data)."""
+    """Applies one whitelisted action to the working dataframe with single-step undo."""
     st.session_state.undo_snapshot = st.session_state.raw_df.copy()
     fn = ACTIONS[action["action"]]
     kwargs = {k: v for k, v in action.items() if k != "action"}
@@ -570,11 +589,6 @@ def apply_action(action):
 # ======================================================================
 # SECTION 7: Natural-language column edits via Ollama
 # ======================================================================
-#
-# The LLM's only job is to turn a plain-English instruction into ONE JSON
-# object naming a whitelisted action. We never let it produce or run raw
-# code — the JSON is validated against ACTIONS and the target column list
-# before anything is applied, and the user confirms before it's executed.
 
 def parse_instruction_to_action(instruction, columns, model_name="llama3.1"):
     action_list = "\n".join(f"- {desc}" for desc in ACTION_DESCRIPTIONS.values())
@@ -613,135 +627,358 @@ def parse_instruction_to_action(instruction, columns, model_name="llama3.1"):
         return None, f"Column '{col}' doesn't exist in this dataset."
     return action, None
 
+
 # ======================================================================
-# SECTION 8: Design system — theme, icons, animation, layout helpers
+# SECTION 8: Clean Light Design System
 # ======================================================================
-#
-# Palette follows Google's classic Material palette (the four brand
-# colors used across Search/Drive/Photos), Roboto (Google's own
-# typeface) for text, and Bootstrap Icons for crisp line-icons in place
-# of emoji. Both a light and dark variant are defined; the active one
-# is picked at runtime from st.session_state.theme.
 
-ACCENT_BLUE = "#4285F4"
-ACCENT_RED = "#EA4335"
-ACCENT_YELLOW = "#FBBC04"
-ACCENT_GREEN = "#34A853"
-
-THEMES = {
-    "light": {
-        "bg": "#ffffff", "bg_secondary": "#f8f9fa", "bg_card": "#ffffff",
-        "text": "#202124", "text_secondary": "#5f6368",
-        "border": "#dadce0", "shadow": "rgba(60,64,67,0.15)",
-        "sidebar_bg": "#f8f9fa",
-    },
-    "dark": {
-        "bg": "#202124", "bg_secondary": "#292a2d", "bg_card": "#2d2e30",
-        "text": "#e8eaed", "text_secondary": "#9aa0a6",
-        "border": "#3c4043", "shadow": "rgba(0,0,0,0.45)",
-        "sidebar_bg": "#292a2d",
-    },
-}
+def icon(name, size=18, color=None):
+    """Vector Bootstrap Icons helper."""
+    color_style = f"color:{color};" if color else "color:var(--primary-blue);"
+    return f'<i class="bi bi-{name}" style="font-size:{size}px; {color_style}"></i>'
 
 
-def icon(name, size=16, color=None):
-    """A Bootstrap Icons <i> tag — real vector line-icons instead of emoji.
-    Only usable inside st.markdown(..., unsafe_allow_html=True); native
-    Streamlit widgets like st.button don't render HTML in their labels."""
-    style = f"font-size:{size}px;"
-    if color:
-        style += f"color:{color};"
-    return f'<i class="bi bi-{name}" style="{style}"></i>'
-
-
-def inject_css(theme_name):
-    t = THEMES[theme_name]
-    st.markdown(f"""
+def inject_css():
+    st.markdown("""
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
 <style>
-html, body, [class*="css"] {{ font-family: 'Roboto','Segoe UI',sans-serif; }}
+:root {
+    --bg-primary: #F8FAFC;
+    --bg-secondary: #FFFFFF;
+    --bg-card: #FFFFFF;
+    --bg-card-hover: #F1F5F9;
+    --bg-input: #FFFFFF;
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+    --border-color: #E2E8F0;
+    --border-hover: #2563EB;
+    --primary-blue: #2563EB;
+    --primary-blue-hover: #1D4ED8;
+    --accent-indigo: #4F46E5;
+    --sidebar-bg: #F1F5F9;
+    --shadow-color: rgba(0, 0, 0, 0.05);
+    --shadow-glow: rgba(37, 99, 235, 0.15);
+    --gradient-blue: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
+    --gradient-blue-hover: linear-gradient(135deg, #1D4ED8 0%, #4338CA 100%);
+    --gradient-title: linear-gradient(135deg, #1E3A8A 0%, #2563EB 50%, #4F46E5 100%);
+    --gradient-brand: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
+    --gradient-result: linear-gradient(135deg, #FFFFFF 0%, #EFF6FF 100%);
+}
 
-.stApp {{
-    background-color: {t['bg']};
-    color: {t['text']};
-    transition: background-color 0.35s ease, color 0.35s ease;
-}}
-[data-testid="stSidebar"] {{
-    background-color: {t['sidebar_bg']};
-    border-right: 1px solid {t['border']};
-}}
+html, body, [class*="css"] {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
 
-/* ---- Animated hero title ---- */
-.dp-title-wrap {{ text-align:center; padding: 0.3rem 0 1.1rem 0; animation: fadeInDown 0.7s ease; }}
-.dp-title {{ font-size: 2.7rem; font-weight: 900; letter-spacing:-1px; margin:0; }}
-.dp-title .grad {{
-    background: linear-gradient(90deg, {ACCENT_BLUE}, {ACCENT_RED}, {ACCENT_YELLOW}, {ACCENT_GREEN}, {ACCENT_BLUE});
-    background-size: 300% auto;
-    -webkit-background-clip: text; background-clip: text;
+/* Structural Light Mode Overrides */
+.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], .main, [data-testid="stHeader"] {
+    background-color: var(--bg-primary) !important;
+    color: var(--text-primary) !important;
+}
+
+[data-testid="stHeader"], [data-testid="stToolbar"] {
+    background-color: transparent !important;
+    color: var(--text-primary) !important;
+}
+
+/* Sidebar Overrides */
+[data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
+    background-color: var(--sidebar-bg) !important;
+    border-right: 1px solid var(--border-color) !important;
+}
+
+[data-testid="stSidebar"] iframe {
+    background-color: transparent !important;
+}
+
+[data-testid="stSidebar"] * {
+    color: var(--text-primary);
+}
+
+/* Global Text Colors */
+p, span, label, h1, h2, h3, h4, h5, h6, li, small, summary, [data-testid="stMarkdownContainer"] p {
+    color: var(--text-primary) !important;
+}
+
+[data-testid="stCaptionContainer"] p, caption, small {
+    color: var(--text-muted) !important;
+}
+
+/* Streamlit Selectbox and Input Element Fixes */
+div[data-baseweb="select"] > div {
+    background-color: var(--bg-input) !important;
+    border-color: var(--border-color) !important;
+    color: var(--text-primary) !important;
+    border-radius: 14px !important;
+}
+
+div[data-baseweb="select"] span, div[data-baseweb="select"] div {
+    color: var(--text-primary) !important;
+}
+
+div[data-baseweb="popover"], div[data-baseweb="menu"], ul[role="listbox"], [data-baseweb="menu"] {
+    background-color: var(--bg-secondary) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 14px !important;
+    color: var(--text-primary) !important;
+    box-shadow: 0 10px 25px var(--shadow-color) !important;
+}
+
+li[role="option"], div[data-baseweb="option"] {
+    background-color: transparent !important;
+    color: var(--text-primary) !important;
+}
+
+li[role="option"]:hover, div[data-baseweb="option"]:hover, li[aria-selected="true"] {
+    background-color: rgba(37, 99, 235, 0.08) !important;
+    color: var(--primary-blue) !important;
+}
+
+/* Streamlit Native DataFrame Overrides */
+[data-testid="stDataFrame"], [data-testid="stTable"] {
+    border-radius: 18px !important;
+    border: 1px solid var(--border-color) !important;
+    box-shadow: 0 4px 12px var(--shadow-color) !important;
+    overflow: hidden !important;
+    background-color: var(--bg-card) !important;
+}
+
+/* Custom Component Layout Cards */
+.dp-title-wrap {
+    text-align: center;
+    padding: 1.2rem 0 1.8rem 0;
+}
+
+.dp-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 1.1rem;
+    border-radius: 9999px;
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.2);
+    color: var(--primary-blue);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 0.8rem;
+}
+
+.dp-title {
+    font-family: 'Outfit', sans-serif !important;
+    font-size: 3.2rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    margin: 0;
+    line-height: 1.1;
+}
+
+.dp-title .grad {
+    background: var(--gradient-title);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: shine 8s linear infinite;
-}}
-.dp-subtitle {{ color:{t['text_secondary']}; font-size:1.02rem; margin-top:0.3rem; animation: fadeInUp 0.9s ease 0.15s both; }}
-@keyframes shine {{ to {{ background-position: 300% center; }} }}
-@keyframes fadeInDown {{ from {{opacity:0; transform:translateY(-14px);}} to {{opacity:1; transform:translateY(0);}} }}
-@keyframes fadeInUp {{ from {{opacity:0; transform:translateY(14px);}} to {{opacity:1; transform:translateY(0);}} }}
+}
 
-.block-container > div {{ animation: fadeInUp 0.45s ease; }}
+.dp-subtitle {
+    color: var(--text-secondary) !important;
+    font-size: 1.05rem;
+    font-weight: 400;
+    margin-top: 0.6rem;
+    max-width: 680px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
 
-/* ---- Buttons ---- */
-.stButton > button, .stDownloadButton > button {{
-    border-radius: 8px; border: 1px solid {ACCENT_BLUE};
-    background: {ACCENT_BLUE}; color: white; font-weight: 500;
-    padding: 0.5rem 1.1rem; transition: all 0.18s ease;
-    box-shadow: 0 1px 2px {t['shadow']};
-}}
-.stButton > button:hover, .stDownloadButton > button:hover {{
-    background: #3367d6; transform: translateY(-1px); box-shadow: 0 4px 10px {t['shadow']};
-}}
-.stButton > button:active {{ transform: translateY(0); }}
+.dp-brand-logo {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    margin-bottom: 1.2rem;
+}
 
-/* ---- Cards ---- */
-.dp-card {{
-    background:{t['bg_card']}; border:1px solid {t['border']}; border-radius:12px;
-    padding:1.1rem 1.2rem; box-shadow:0 1px 3px {t['shadow']};
-    transition: transform 0.18s ease, box-shadow 0.18s ease; height:100%;
-}}
-.dp-card:hover {{ transform: translateY(-3px); box-shadow: 0 8px 20px {t['shadow']}; }}
-.dp-stat-value {{ font-size:1.55rem; font-weight:700; margin-top:0.3rem; }}
-.dp-stat-label {{ color:{t['text_secondary']}; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.05em; margin-top:0.15rem; }}
+.dp-brand-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
+    background: var(--gradient-brand);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 1.3rem;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
 
-/* ---- Section headers ---- */
-.dp-section-header {{
-    display:flex; align-items:center; gap:0.55rem;
-    font-size:1.35rem; font-weight:700; margin:0.2rem 0 1rem 0;
-    border-bottom: 3px solid {ACCENT_BLUE}; padding-bottom:0.45rem;
-}}
+.dp-brand-text {
+    font-family: 'Outfit', sans-serif !important;
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text-primary) !important;
+}
 
-/* ---- File uploader ---- */
-[data-testid="stFileUploader"] section {{
-    border: 2px dashed {t['border']}; border-radius: 12px; background:{t['bg_secondary']};
-    transition: border-color 0.2s ease;
-}}
-[data-testid="stFileUploader"] section:hover {{ border-color: {ACCENT_BLUE}; }}
+.dp-brand-text span {
+    color: var(--primary-blue) !important;
+}
 
-/* ---- Misc surfaces ---- */
-[data-testid="stDataFrame"] {{ border-radius:10px; overflow:hidden; border:1px solid {t['border']}; }}
-.stAlert {{ border-radius:10px; }}
-[data-testid="stExpander"] {{ border-radius:10px; border:1px solid {t['border']}; }}
+.dp-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 24px;
+    padding: 1.5rem 1.6rem;
+    box-shadow: 0 10px 20px -5px var(--shadow-color);
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+    color: var(--text-primary) !important;
+}
 
-/* ---- Onboarding steps ---- */
-.dp-step {{ display:flex; gap:0.8rem; align-items:flex-start; padding:0.65rem 0; border-bottom:1px solid {t['border']}; }}
-.dp-step:last-child {{ border-bottom:none; }}
-.dp-step-num {{
-    min-width:26px; height:26px; border-radius:50%; background:{ACCENT_BLUE}; color:white;
-    font-weight:700; font-size:0.8rem; display:flex; align-items:center; justify-content:center; flex-shrink:0;
-}}
-.dp-step-desc {{ color:{t['text_secondary']}; font-size:0.87rem; margin-top:0.1rem; }}
+.dp-card p, .dp-card div, .dp-card span {
+    color: var(--text-primary) !important;
+}
 
-footer {{visibility:hidden;}}
-#MainMenu {{visibility:hidden;}}
+.dp-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--border-hover);
+    box-shadow: 0 12px 24px -5px rgba(37, 99, 235, 0.12);
+}
+
+.dp-stat-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.6rem;
+}
+
+.dp-icon-wrapper {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.15);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary-blue);
+    font-size: 1.3rem;
+}
+
+.dp-stat-value {
+    font-family: 'Outfit', sans-serif !important;
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--text-primary) !important;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+}
+
+.dp-stat-label {
+    color: var(--text-secondary) !important;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-top: 0.2rem;
+}
+
+.dp-section-header {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    font-family: 'Outfit', sans-serif !important;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--text-primary) !important;
+    margin: 0.8rem 0 1.4rem 0;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--border-color);
+    position: relative;
+}
+
+.dp-section-header::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    width: 70px;
+    height: 3px;
+    background: var(--gradient-brand);
+    border-radius: 3px;
+}
+
+.stButton > button, .stDownloadButton > button {
+    border-radius: 16px !important;
+    border: none !important;
+    background: var(--gradient-blue) !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+    padding: 0.75rem 1.6rem !important;
+    font-size: 0.95rem !important;
+    transition: all 0.25s ease !important;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25) !important;
+}
+
+.stButton > button:hover, .stDownloadButton > button:hover {
+    background: var(--gradient-blue-hover) !important;
+    transform: translateY(-2px) !important;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35) !important;
+}
+
+[data-testid="stExpander"] {
+    background-color: var(--bg-card) !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 18px !important;
+    box-shadow: 0 4px 12px var(--shadow-color) !important;
+}
+
+[data-testid="stExpander"] summary {
+    color: var(--text-primary) !important;
+    font-weight: 700 !important;
+}
+
+.dp-step {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+    padding: 0.9rem 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.dp-step:last-child {
+    border-bottom: none;
+}
+
+.dp-step-num {
+    width: 32px;
+    height: 32px;
+    border-radius: 12px;
+    background: var(--gradient-brand);
+    color: white;
+    font-weight: 800;
+    font-size: 0.88rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.dp-step-desc {
+    color: var(--text-secondary) !important;
+    font-size: 0.88rem;
+    margin-top: 0.2rem;
+    line-height: 1.45;
+}
+
+footer { visibility: hidden; }
+#MainMenu { visibility: hidden; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -749,22 +986,27 @@ footer {{visibility:hidden;}}
 def render_title():
     st.markdown("""
     <div class="dp-title-wrap">
-        <div class="dp-title"><span class="grad">DataPrep</span>&nbsp;AI</div>
-        <div class="dp-subtitle">Automated data cleaning, visualization &amp; predictive modeling — with a local, private LLM</div>
+        <div class="dp-badge">
+            <i class="bi bi-stars"></i> Artificial Intelligence Platform
+        </div>
+        <div class="dp-title"><span class="grad">DataPrep AI</span></div>
+        <div class="dp-subtitle">Automated Data Cleaning, Predictive Intelligence &amp; Local LLM Insights</div>
     </div>
     """, unsafe_allow_html=True)
 
 
-def stat_card(icon_name, label, value, color=ACCENT_BLUE):
+def stat_card(icon_name, label, value, color=None):
     return f"""<div class="dp-card">
-        {icon(icon_name, 22, color)}
+        <div class="dp-stat-header">
+            <div class="dp-stat-label">{label}</div>
+            <div class="dp-icon-wrapper">{icon(icon_name, 20, color)}</div>
+        </div>
         <div class="dp-stat-value">{value}</div>
-        <div class="dp-stat-label">{label}</div>
     </div>"""
 
 
 def section_header(text, icon_name):
-    st.markdown(f'<div class="dp-section-header">{icon(icon_name, 22, ACCENT_BLUE)} {text}</div>',
+    st.markdown(f'<div class="dp-section-header">{icon(icon_name, 22)} {text}</div>',
                 unsafe_allow_html=True)
 
 
@@ -785,36 +1027,30 @@ def render_onboarding():
         html += f"""<div class="dp-step">
             <div class="dp-step-num">{i}</div>
             <div>
-                <div style="font-weight:600;">{icon(ic, 15, ACCENT_BLUE)} {title}</div>
+                <div style="font-weight:700; font-size:0.95rem;">{icon(ic, 16)} {title}</div>
                 <div class="dp-step-desc">{desc}</div>
             </div>
         </div>"""
     html += "</div>"
     st.markdown(html, unsafe_allow_html=True)
 
+
 # ======================================================================
 # MAIN APP FLOW
 # ======================================================================
 
-if "theme" not in st.session_state:
-    st.session_state.theme = "light"
-
-inject_css(st.session_state.theme)
+inject_css()
 render_title()
 
 with st.sidebar:
     st.markdown(
-        f'<div style="font-weight:700;font-size:1.05rem;display:flex;align-items:center;gap:0.45rem;">'
-        f'{icon("database-gear", 20, ACCENT_BLUE)} DataPrep AI</div>',
+        f'<div class="dp-brand-logo">'
+        f'<div class="dp-brand-icon"><i class="bi bi-cpu-fill"></i></div>'
+        f'<div class="dp-brand-text">DataPrep<span>AI</span></div>'
+        f'</div>',
         unsafe_allow_html=True,
     )
-    st.caption("Local-first CSV cleaning & modeling")
-
-    dark_mode = st.toggle("Dark Mode", value=(st.session_state.theme == "dark"))
-    new_theme = "dark" if dark_mode else "light"
-    if new_theme != st.session_state.theme:
-        st.session_state.theme = new_theme
-        st.rerun()
+    st.caption("Local-first Data Cleaning & Machine Learning")
 
     st.divider()
     uploaded_file = st.file_uploader("Upload CSV (up to 8 GB)", type=["csv"])
@@ -826,10 +1062,33 @@ with st.sidebar:
         icons=["speedometer2", "pencil-square", "clipboard2-check", "bar-chart-line", "cpu", "stars"],
         default_index=0,
         styles={
-            "container": {"padding": "0", "background-color": "transparent"},
-            "icon": {"font-size": "15px"},
-            "nav-link": {"font-size": "14px", "text-align": "left", "margin": "3px 0", "border-radius": "8px"},
-            "nav-link-selected": {"background-color": ACCENT_BLUE, "color": "white"},
+            "container": {
+                "padding": "0!important",
+                "background-color": "#FFFFFF",
+                "border": "1px solid #E2E8F0",
+                "border-radius": "14px",
+            },
+            "icon": {
+                "font-size": "16px",
+                "color": "#2563EB"
+            },
+            "nav-link": {
+                "font-size": "14px",
+                "text-align": "left",
+                "margin": "4px 0",
+                "border-radius": "12px",
+                "font-family": "Plus Jakarta Sans",
+                "color": "#475569",
+                "padding": "10px 14px",
+                "border": "1px solid transparent",
+                "background-color": "transparent",
+            },
+            "nav-link-selected": {
+                "background-color": "rgba(37, 99, 235, 0.1)",
+                "color": "#2563EB",
+                "border": "1px solid rgba(37, 99, 235, 0.2)",
+                "font-weight": "700",
+            },
         },
     )
 
@@ -837,7 +1096,7 @@ with st.sidebar:
         render_onboarding()
 
     st.divider()
-    st.caption("Built with Streamlit + scikit-learn + Ollama")
+    st.caption("Powered by Streamlit + scikit-learn + Ollama")
 
 if uploaded_file is not None:
     if "raw_df" not in st.session_state or st.session_state.get("_file_name") != uploaded_file.name:
@@ -862,32 +1121,32 @@ if uploaded_file is not None:
 
     with st.sidebar:
         st.markdown(
-            f'{icon("file-earmark-text", 14, ACCENT_GREEN)} **{st.session_state._file_name}**',
+            f'{icon("file-earmark-text", 15, "#059669")} **{st.session_state._file_name}**',
             unsafe_allow_html=True,
         )
         st.caption(f"{df.shape[0]:,} rows · {df.shape[1]} cols · {st.session_state._file_size_mb:,.1f} MB")
 
     # ------------------------------------------------------------------
     if selected == "Overview":
-        section_header("Overview", "speedometer2")
+        section_header("Overview Dashboard", "speedometer2")
 
         c1, c2, c3, c4 = st.columns(4)
         with c1:
-            st.markdown(stat_card("table", "Rows", f"{df.shape[0]:,}"), unsafe_allow_html=True)
+            st.markdown(stat_card("table", "Total Rows", f"{df.shape[0]:,}", "#2563EB"), unsafe_allow_html=True)
         with c2:
-            st.markdown(stat_card("layout-three-columns", "Columns", df.shape[1]), unsafe_allow_html=True)
+            st.markdown(stat_card("layout-three-columns", "Columns", df.shape[1], "#0284C7"), unsafe_allow_html=True)
         with c3:
-            st.markdown(stat_card("exclamation-circle", "Missing cells", int(df.isna().sum().sum()), ACCENT_RED),
+            st.markdown(stat_card("exclamation-circle", "Missing Cells", int(df.isna().sum().sum()), "#DC2626"),
                         unsafe_allow_html=True)
         with c4:
-            st.markdown(stat_card("hdd", "File size", f"{st.session_state._file_size_mb:,.0f} MB", ACCENT_GREEN),
+            st.markdown(stat_card("hdd", "File Size", f"{st.session_state._file_size_mb:,.0f} MB", "#059669"),
                         unsafe_allow_html=True)
 
         st.write("")
-        st.markdown(f'**{icon("list-columns-reverse", 15)} Detected Column Types**', unsafe_allow_html=True)
+        st.markdown(f'**{icon("list-columns-reverse", 16)} Detected Column Types**', unsafe_allow_html=True)
         st.dataframe(pd.DataFrame(col_types.items(), columns=["Column", "Inferred Type"]), use_container_width=True)
 
-        st.markdown(f'**{icon("eye", 15)} Preview**', unsafe_allow_html=True)
+        st.markdown(f'**{icon("eye", 16)} Dataset Preview**', unsafe_allow_html=True)
         st.dataframe(df.head(50), use_container_width=True)
 
         st.download_button("Download cleaned CSV", data=df.to_csv(index=False).encode("utf-8"),
@@ -895,20 +1154,20 @@ if uploaded_file is not None:
 
     # ------------------------------------------------------------------
     elif selected == "Edit Data":
-        section_header("Edit Data", "pencil-square")
+        section_header("Interactive Column Editor", "pencil-square")
         st.caption("Changes apply to the raw data, then the cleaning pipeline automatically re-runs.")
         current_cols = list(st.session_state.raw_df.columns)
 
         ec1, ec2 = st.columns(2)
         with ec1:
-            st.markdown(f'**{icon("dash-circle", 14, ACCENT_RED)} Remove a column**', unsafe_allow_html=True)
+            st.markdown(f'**{icon("dash-circle", 15, "#DC2626")} Remove a column**', unsafe_allow_html=True)
             drop_col = st.selectbox("Column to remove", current_cols, key="drop_col_select")
             if st.button("Drop column"):
                 msg = apply_action({"action": "drop_column", "column": drop_col})
                 st.toast(msg, icon="✅")
                 st.rerun()
 
-            st.markdown(f'**{icon("input-cursor-text", 14, ACCENT_BLUE)} Rename a column**', unsafe_allow_html=True)
+            st.markdown(f'**{icon("input-cursor-text", 15, "#2563EB")} Rename a column**', unsafe_allow_html=True)
             rename_col = st.selectbox("Column to rename", current_cols, key="rename_col_select")
             new_name = st.text_input("New name", key="rename_new_name")
             if st.button("Rename column") and new_name:
@@ -917,7 +1176,7 @@ if uploaded_file is not None:
                 st.rerun()
 
         with ec2:
-            st.markdown(f'**{icon("arrow-repeat", 14, ACCENT_YELLOW)} Change a column\'s data type**', unsafe_allow_html=True)
+            st.markdown(f'**{icon("arrow-repeat", 15, "#D97706")} Change data type**', unsafe_allow_html=True)
             dtype_col = st.selectbox("Column", current_cols, key="dtype_col_select")
             target_type = st.selectbox("Convert to", ["numeric", "datetime", "text"], key="dtype_target_select")
             if st.button("Convert type"):
@@ -925,7 +1184,7 @@ if uploaded_file is not None:
                 st.toast(msg, icon="✅")
                 st.rerun()
 
-            st.markdown(f'**{icon("funnel", 14, ACCENT_GREEN)} Drop rows missing a column**', unsafe_allow_html=True)
+            st.markdown(f'**{icon("funnel", 15, "#059669")} Drop missing rows**', unsafe_allow_html=True)
             missing_col = st.selectbox("Column", current_cols, key="missing_col_select")
             if st.button("Drop rows with missing values"):
                 msg = apply_action({"action": "drop_missing_rows", "column": missing_col})
@@ -933,7 +1192,7 @@ if uploaded_file is not None:
                 st.rerun()
 
         st.divider()
-        st.markdown(f'**{icon("chat-square-text", 15, ACCENT_BLUE)} Or describe the change in plain English**',
+        st.markdown(f'**{icon("chat-square-text", 16, "#2563EB")} AI Instruction (Natural Language)**',
                     unsafe_allow_html=True)
         st.caption('e.g. "remove the year column", "rename kms_driven to mileage", "convert price to numeric"')
         nl_instruction = st.text_input("Instruction", key="nl_instruction")
@@ -970,33 +1229,41 @@ if uploaded_file is not None:
                     st.rerun()
         with uc2:
             if st.session_state.get("edit_history"):
-                st.markdown(f'**{icon("clock-history", 14)} Edit history**', unsafe_allow_html=True)
+                st.markdown(f'**{icon("clock-history", 15)} Edit history**', unsafe_allow_html=True)
                 for line in st.session_state.edit_history:
                     st.write(f"- {line}")
 
     # ------------------------------------------------------------------
     elif selected == "Cleaning Report":
-        section_header("Cleaning Report", "clipboard2-check")
+        section_header("Data Quality & Cleaning Report", "clipboard2-check")
 
-        st.markdown(f'**{icon("list-check", 15)} Cleaning Actions**', unsafe_allow_html=True)
+        st.markdown(f'**{icon("list-check", 16)} Standard Cleaning Actions**', unsafe_allow_html=True)
         for line in clean_result["report"]:
             st.write(f"- {line}")
 
         if clean_result["outlier_summary"]:
-            st.markdown(f'**{icon("graph-down-arrow", 15, ACCENT_YELLOW)} Outliers Detected (IQR method)**',
+            st.markdown(f'**{icon("graph-down-arrow", 16, "#D97706")} Outliers Detected (IQR method)**',
                         unsafe_allow_html=True)
-            st.json(clean_result["outlier_summary"])
+            outlier_df = pd.DataFrame(
+                list(clean_result["outlier_summary"].items()),
+                columns=["Column Name", "Outliers Count"]
+            )
+            st.dataframe(outlier_df, use_container_width=True)
 
         if clean_result["conversion_casualties"]:
-            st.markdown(f'**{icon("exclamation-triangle", 15, ACCENT_RED)} Conversion Casualties**',
+            st.markdown(f'**{icon("exclamation-triangle", 16, "#DC2626")} Type Coercion Flags**',
                         unsafe_allow_html=True)
-            st.caption("Values that could not be converted during type coercion, now missing:")
-            st.json(clean_result["conversion_casualties"])
+            st.caption("Values that could not be parsed during numeric/date coercion:")
+            coercion_df = pd.DataFrame(
+                list(clean_result["conversion_casualties"].items()),
+                columns=["Column Name", "Unparseable Row Count"]
+            )
+            st.dataframe(coercion_df, use_container_width=True)
 
         if validation_issues:
-            st.markdown(f'**{icon("exclamation-triangle", 15, ACCENT_RED)} Data Validation Issues**',
+            st.markdown(f'**{icon("exclamation-triangle", 16, "#DC2626")} Data Validation Warnings**',
                         unsafe_allow_html=True)
-            st.caption("Structurally valid but logically implausible values (flagged, not altered):")
+            st.caption("Structurally valid but logically implausible values:")
             for issue in validation_issues:
                 st.write(f"- {issue}")
         else:
@@ -1004,23 +1271,23 @@ if uploaded_file is not None:
 
     # ------------------------------------------------------------------
     elif selected == "Visualizations":
-        section_header("Visualizations", "bar-chart-line")
+        section_header("Automated Data Visualizations", "bar-chart-line")
 
         df_viz, was_sampled = sample_for_viz(df)
         if was_sampled:
-            st.caption(f"Charts are based on a random sample of {VIZ_SAMPLE_ROWS:,} rows (dataset has {len(df):,}).")
+            st.caption(f"Charts are generated from a random sample of {VIZ_SAMPLE_ROWS:,} rows.")
 
-        with st.spinner("Generating charts..."):
+        with st.spinner("Generating interactive Plotly charts..."):
             figures = generate_visualizations(df_viz, col_types)
 
         if not figures:
-            st.info("No suitable columns found for automatic visualization.")
+            st.info("No suitable numeric or categorical columns found for automatic visualization.")
         for title, fig in figures:
             st.plotly_chart(fig, use_container_width=True)
 
     # ------------------------------------------------------------------
     elif selected == "Model Training":
-        section_header("Model Training", "cpu")
+        section_header("Machine Learning Studio", "cpu")
 
         eligible_targets = [c for c, t in col_types.items() if t in ("numeric", "categorical")]
         if not eligible_targets:
@@ -1028,10 +1295,10 @@ if uploaded_file is not None:
         else:
             target_column = st.selectbox("Select target column to predict", eligible_targets)
             problem_type = "regression" if col_types[target_column] == "numeric" else "classification"
-            st.caption(f"Detected problem type: **{problem_type}**")
+            st.caption(f"Detected problem type: **{problem_type.upper()}**")
 
-            if st.button("Train models"):
-                with st.spinner("Engineering features and training models — this can take a while on large data..."):
+            if st.button("Train & Compare Models"):
+                with st.spinner("Engineering features and training ML algorithms..."):
                     df_model, label_encoders = build_features(df, col_types, target_column)
                     if target_column not in df_model.columns:
                         st.error("Target column was altered during feature engineering. Try a different target.")
@@ -1045,9 +1312,32 @@ if uploaded_file is not None:
 
             if "train_result" in st.session_state:
                 train_result = st.session_state.train_result
-                st.markdown(f'**{icon("bar-chart-steps", 15)} Model Comparison**', unsafe_allow_html=True)
-                st.dataframe(train_result["results_df"], use_container_width=True)
-                st.success(f"Best model: **{train_result['best_model_name']}**")
+                
+                best_name = train_result['best_model_name']
+                results_df = train_result['results_df']
+                metric_name = "R2 Score" if problem_type == "regression" else "Accuracy"
+                best_score = results_df.loc[results_df["Model"] == best_name, metric_name].values[0]
+                
+                st.markdown(f"""
+                <div class="dp-card" style="border:2px solid var(--primary-blue); background: var(--gradient-result); margin-top:1rem; margin-bottom:1.5rem;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+                        <div>
+                            <span class="dp-badge"><i class="bi bi-trophy-fill"></i> Best Trained Model</span>
+                            <h2 style="font-size:1.8rem; font-weight:800; margin:0.3rem 0; color:var(--text-primary);">{best_name}</h2>
+                            <p style="margin:0; color:var(--text-secondary); font-size:0.92rem;">
+                                Optimization Metric ({metric_name}): <strong style="color:var(--primary-blue); font-size:1.1rem;">{best_score:.4f}</strong>
+                            </p>
+                        </div>
+                        <div style="text-align:right;">
+                            <div style="font-size:0.85rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.05em;">Target Variable</div>
+                            <div style="font-size:1.3rem; font-weight:700; color:var(--text-primary);">{target_column}</div>
+                        </div>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+
+                st.markdown(f'**{icon("bar-chart-steps", 16)} Leaderboard & Model Metrics**', unsafe_allow_html=True)
+                st.dataframe(results_df, use_container_width=True)
 
                 if st.button("Save best model to disk"):
                     joblib.dump(train_result["best_model"], "best_model.pkl")
@@ -1057,11 +1347,11 @@ if uploaded_file is not None:
 
     # ------------------------------------------------------------------
     elif selected == "AI Insights":
-        section_header("AI Insights", "stars")
-        st.caption("Runs entirely locally through Ollama — no API key or internet connection required.")
+        section_header("AI Insights & Explanations", "stars")
+        st.caption("Runs locally through Ollama — no external API key required.")
 
         if st.button("Generate dataset summary"):
-            with st.spinner("Asking the local LLM to summarize the dataset..."):
+            with st.spinner("Asking local LLM to summarize dataset..."):
                 context = build_dataset_context(df, col_types)
                 prompt = (
                     f"Given this dataset context (JSON): {context}\n\n"
@@ -1081,7 +1371,7 @@ if uploaded_file is not None:
 
         if "train_result" in st.session_state:
             if st.button("Generate model assessment"):
-                with st.spinner("Asking the local LLM to assess model performance..."):
+                with st.spinner("Asking local LLM to assess model performance..."):
                     results_df = st.session_state.train_result["results_df"]
                     prompt = (
                         f"A {st.session_state.train_problem_type} model was trained to predict "
@@ -1108,6 +1398,6 @@ if uploaded_file is not None:
                                 file_name="insights_report.txt", mime="text/plain")
 
 else:
-    st.markdown(f'**{icon("signpost-2", 16, ACCENT_BLUE)} Getting started**', unsafe_allow_html=True)
+    st.markdown(f'**{icon("signpost-2", 18)} Getting started**', unsafe_allow_html=True)
     render_onboarding()
     st.info("Upload a CSV file from the sidebar to get started.")
